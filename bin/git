@@ -13,6 +13,15 @@ if ! . "$here/../scripts/skips-hooks.sh"; then
     exit 1
 fi
 
+# Run by the git this wrapper ran (its parent has the PID the wrapper recorded) with the same
+# arguments: so that git looks git up on PATH, finds this wrapper and would run itself again,
+# without end. Stop rather than start one more process each time. A hook, an alias (!git …) or a
+# helper that git runs calls git with other arguments, so it passes.
+if [ "${BLOCK_NO_VERIFY_GIT_RUN:-}" = "$PPID $*" ]; then
+    echo "git (block-no-verify): the git this wrapper runs ran the wrapper again, which would loop without end; stopped. Check what the next git on PATH runs (on macOS, the xcrun that DEVELOPER_DIR names)." >&2
+    exit 1
+fi
+
 refuse() {
     echo "git (block-no-verify): refused, because $1 skips git's hooks. Don't skip them: fix what the hook reports, or if the hook is wrong, ask the user." >&2
     exit 1
@@ -34,6 +43,17 @@ IFS=: read -r -a dirs <<<"$PATH"
 for dir in "${dirs[@]}"; do
     candidate=${dir:-.}/git
     if [ -x "$candidate" ] && ! [ "$candidate" -ef "$self" ]; then
+        # macOS's /usr/bin/git is a shim that runs xcrun from DEVELOPER_DIR. A devbox shell points
+        # DEVELOPER_DIR at a Nix Apple SDK, which has no git, and whose xcrun looks git up on PATH:
+        # it finds this wrapper, which runs the shim again, without end. Without DEVELOPER_DIR, the
+        # shim runs the system's own git. The shim can't work with such a DEVELOPER_DIR, so this
+        # changes nothing that would otherwise run.
+        if [ "$candidate" -ef /usr/bin/git ] && [ -n "${DEVELOPER_DIR:-}" ] \
+            && ! [ -x "$DEVELOPER_DIR/usr/bin/git" ]; then
+            unset DEVELOPER_DIR SDKROOT
+        fi
+        # The git about to run has this PID and these arguments: see the check at the top.
+        export BLOCK_NO_VERIFY_GIT_RUN="$$ $*"
         exec "$candidate" "$@"
     fi
 done

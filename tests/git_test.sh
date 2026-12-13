@@ -58,3 +58,67 @@ test_without_another_git_on_path_it_says_so() {
     assertEquals 127 $?
     assertContains "$output" 'no git found'
 }
+
+
+test_a_git_that_runs_the_wrapper_again_with_the_same_arguments_is_stopped() {
+    # A git that runs git from PATH again, as a child, with the same arguments. It stops by itself
+    # after a few rounds, so a failing test can't loop without end.
+    mkdir -p "$SHUNIT_TMPDIR/loop"
+    cat >"$SHUNIT_TMPDIR/loop/git" <<'END'
+#!/bin/sh
+n=${RERUNS:-0}
+[ "$n" -ge 5 ] && { echo "ran 5 times"; exit 3; }
+RERUNS=$((n + 1)) git "$@"
+END
+    chmod +x "$SHUNIT_TMPDIR/loop/git"
+    output=$(env PATH="$root/bin:$SHUNIT_TMPDIR/loop:$shell" git status 2>&1)
+    assertNotEquals 0 $?
+    assertContains "$output" 'loop without end'
+    assertNotContains "$output" 'ran 5 times'
+}
+
+test_a_git_that_runs_git_with_other_arguments_reaches_the_real_git() {
+    # As git runs an alias (!git …) or a helper: git from PATH, as a child, with other arguments.
+    mkdir -p "$SHUNIT_TMPDIR/alias"
+    cat >"$SHUNIT_TMPDIR/alias/git" <<'END'
+#!/bin/sh
+echo "outer git $*"
+PATH=$INNER_PATH git inner
+END
+    chmod +x "$SHUNIT_TMPDIR/alias/git"
+    output=$(env PATH="$root/bin:$SHUNIT_TMPDIR/alias:$shell" INNER_PATH="$root/bin:$real:$shell" git outer 2>&1)
+    assertEquals 0 $?
+    assertEquals "$(printf 'outer git outer\nreal git inner')" "$output"
+}
+
+test_a_developer_dir_reaches_a_git_other_than_the_macos_shim_unchanged() {
+    cat >"$real/git" <<'END'
+#!/bin/sh
+echo "DEVELOPER_DIR=$DEVELOPER_DIR SDKROOT=$SDKROOT"
+END
+    output=$(env PATH="$root/bin:$real:$shell" DEVELOPER_DIR=/no/such/sdk SDKROOT=/no/such/sdk/root git status 2>&1)
+    assertEquals 'DEVELOPER_DIR=/no/such/sdk SDKROOT=/no/such/sdk/root' "$output"
+}
+
+# On macOS, the real /usr/bin/git shim with a DEVELOPER_DIR like a Nix Apple SDK's: no git, and an
+# xcrun that looks the tool up on PATH, where it finds the wrapper. The xcrun stops by itself after
+# a few rounds, so a failing test can't loop without end.
+test_the_macos_shim_with_a_developer_dir_that_has_no_git_runs_the_system_git() {
+    if ! [ -x /usr/bin/xcrun ] || ! [ -x /usr/bin/git ]; then
+        startSkipping
+    fi
+    sdk=$SHUNIT_TMPDIR/sdk
+    mkdir -p "$sdk/usr/bin"
+    cat >"$sdk/usr/bin/xcrun" <<'END'
+#!/bin/sh
+tool=$1
+shift
+n=${RERUNS:-0}
+[ "$n" -ge 5 ] && { echo "ran 5 times"; exit 3; }
+RERUNS=$((n + 1)) "$tool" "$@"
+END
+    chmod +x "$sdk/usr/bin/xcrun"
+    output=$(env PATH="$root/bin:/usr/bin:/bin" DEVELOPER_DIR="$sdk" SDKROOT="$sdk" git --version 2>&1)
+    assertEquals 0 $?
+    assertContains "$output" 'git version'
+}
