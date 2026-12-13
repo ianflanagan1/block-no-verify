@@ -56,8 +56,10 @@ Clone to `~/projects/claude/block-no-verify`, then add both hooks to `~/.claude/
 ## Development
 
 ```sh
-devbox run -- task test        # shunit2
-devbox run -- task lint        # shellcheck
-devbox run -- task check       # lint, then test, failing on any problem
-devbox run -- task lint-file -- <files>
+devbox run -- task setup   # once after cloning: turn on the git pre-commit hook
+devbox run -- task check   # ShellCheck and the shunit2 tests, failing on any problem
 ```
+
+Before each commit the hook runs `task pre-commit`, which runs the same checks in a few seconds. Stage everything first (`git add -A`): the hook refuses a commit that leaves changes unstaged or files untracked. The hooks run from this checkout in every Claude Code session, so the pre-commit hook is what keeps a broken script out of every session.
+
+To run parallel Claude Code sessions, each in its own worktree, start each with `task agent:start` from the repository root. That needs the agent-worktrees repository checked out at `~/projects/agent-worktrees`; the other tasks work without it.
