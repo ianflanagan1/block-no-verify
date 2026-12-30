@@ -1,6 +1,6 @@
 # block-no-verify
 
-Claude Code hooks and a git wrapper that stop Claude skipping git's hooks. They run from this checkout in every session, through `~/.claude/settings.json`, so a broken commit here reaches every session at once.
+Claude Code hooks and a git wrapper that stop Claude skipping git's hooks. They run from the main worktree in every session, through `~/.claude/settings.json`, so a broken commit here reaches every session at once.
 
 `scripts/skips-hooks.sh` holds the one decision both the hook and `bin/git` apply; change what is blocked there, never in either of them. Everything `bin/git` runs before it execs the real git must be a bash builtin, and work in bash 3.2, since it runs on whatever PATH and bash a command has. The tests run through `task test:unit`, which passes the repository root as `ROOT`.
 
